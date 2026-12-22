@@ -4,7 +4,7 @@ import { today, workday } from "./logic.js";
 
 const TABS = ["rooms", "desks", "mine", "admin"];
 export const ui = {
-  tab: [localStorage.getItem("tab"), "rooms"].find((t) => TABS.includes(t)),
+  tab: [localStorage.getItem("tab"), "desks"].find((t) => TABS.includes(t)),
   date: workday(today()),   // the day shown in Møterom; Pulter shows its week (see deskDate)
 };
 
