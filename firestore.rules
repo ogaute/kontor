@@ -1,0 +1,112 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Who may use the app ----
+    // EDIT: your company domain and/or single addresses. Only Google sign-in is enabled, so the address is verified.
+    function member() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && (request.auth.token.email.matches('.*@example[.]com$')
+            || request.auth.token.email in ['someone@gmail.com']);
+    }
+    function me() { return request.auth.uid; }
+    // Admins have admin: true on their users/{uid} document. Set the first one by hand in the Firebase console.
+    function isAdmin() {
+      return member() && get(/databases/$(database)/documents/users/$(me())).data.get('admin', false) == true;
+    }
+    function desk(deskId) {
+      return get(/databases/$(database)/documents/desks/$(deskId)).data;
+    }
+    function ownerOf(deskId) { return desk(deskId).get('ownerUid', null); }
+    // "YYYY-MM-DD" as a timestamp (the leading zeros are removed before int())
+    function day(date) {
+      let p = date.split('-');
+      return timestamp.date(int(p[0]), int(p[1].replace('^0', '')), int(p[2].replace('^0', '')));
+    }
+    // The owner's fixed weekdays (1 = Monday … 5 = Friday); every workday until they have chosen
+    function isOwnerDay(deskId, date) {
+      return day(date).dayOfWeek() in desk(deskId).get('ownerDays', [1, 2, 3, 4, 5]);
+    }
+    // How many days ahead others can book an owned desk: set by an admin in the app, 7 until then
+    function guestDays() {
+      let path = /databases/$(database)/documents/settings/app;
+      return exists(path) ? get(path).data.get('guestDays', 7) : 7;
+    }
+    // 2 extra hours, because the day starts 1–2 hours earlier in Norway than in UTC.
+    function isOpenForOthers(date) {
+      return request.time >= day(date) - duration.value(guestDays() * 24 + 2, 'h');
+    }
+
+    // Profiles: everyone writes their own, but only an admin can make someone admin.
+    match /users/{uid} {
+      allow read: if member();
+      allow create: if member() && uid == me() && !('admin' in request.resource.data);
+      allow update: if member() && (isAdmin()
+        || (uid == me() && request.resource.data.get('admin', false) == resource.data.get('admin', false)));
+      allow delete: if isAdmin();
+    }
+
+    match /settings/{id} {
+      allow read: if member();
+      allow create, update: if isAdmin() && id == 'app'
+        && request.resource.data.keys().hasOnly(['guestDays'])
+        && request.resource.data.guestDays is int
+        && request.resource.data.guestDays >= 0 && request.resource.data.guestDays <= 365;
+    }
+
+    match /rooms/{id} {
+      allow read: if member();
+      allow write: if isAdmin();
+    }
+    match /desks/{id} {
+      allow read: if member();
+      allow write: if isAdmin();
+      // the owner chooses the fixed weekdays, and nothing else
+      allow update: if member() && resource.data.get('ownerUid', null) == me()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerDays'])
+        && request.resource.data.ownerDays is list
+        && request.resource.data.ownerDays.size() <= 5
+        && request.resource.data.ownerDays.hasOnly([1, 2, 3, 4, 5]);
+    }
+
+    // All bookings of one meeting room on one day: id = roomId_date. The app changes it in a transaction,
+    // so two people cannot book the same time.
+    match /roomDays/{id} {
+      allow read: if member();
+      allow create, update: if member()
+        && id == request.resource.data.roomId + '_' + request.resource.data.date
+        && request.resource.data.bookings is list
+        && request.resource.data.bookings.size() <= 100;
+      allow delete: if member();
+    }
+
+    // One desk on one day: id = deskId_date. status "booked" (uid sits there) or "free" (released by the owner).
+    // No document: on the owner's fixed weekdays the owner sits there, otherwise the desk is free.
+    // A booking stands: not even the owner can overwrite or delete someone else's.
+    match /deskSlots/{id} {
+      function valid(d) {
+        return id == d.deskId + '_' + d.date
+          && d.status in ['booked', 'free']
+          && (d.status == 'free' || d.uid is string);
+      }
+      function bookingMyself(d) { return d.status == 'booked' && d.uid == me(); }
+      allow read: if member();
+      allow create: if member() && valid(request.resource.data) && (
+        ownerOf(request.resource.data.deskId) == me() || isAdmin()
+        // a desk without an owner, or a day that is not the owner's
+        || (bookingMyself(request.resource.data) && (ownerOf(request.resource.data.deskId) == null
+          || (!isOwnerDay(request.resource.data.deskId, request.resource.data.date) && isOpenForOthers(request.resource.data.date)))));
+      allow update: if member() && valid(request.resource.data) && request.resource.data.deskId == resource.data.deskId && (
+        isAdmin()
+        || (ownerOf(resource.data.deskId) == me() && (resource.data.status == 'free' || resource.data.get('uid', null) == me()))
+        // a day the owner has released can be booked directly (only while it is still free)
+        || (resource.data.status == 'free' && bookingMyself(request.resource.data)
+          && (ownerOf(resource.data.deskId) == null || isOpenForOthers(resource.data.date)))
+        // cancelling my own booking on a day the owner had released
+        || (resource.data.get('uid', null) == me() && request.resource.data.status == 'free' && request.resource.data.get('uid', null) == null));
+      allow delete: if member() && (isAdmin() || resource.data.get('uid', null) == me()
+        || (ownerOf(resource.data.deskId) == me() && resource.data.status == 'free'));
+    }
+  }
+}

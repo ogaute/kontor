@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<!-- No inline scripts are allowed: all code lives in js/. The Google entries are what Firebase needs
+     (SDK from gstatic, sign-in helper from apis.google.com, sign-in frame on the project's auth domain). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com; frame-src https://*.firebaseapp.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kontor">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg">
+<title>Kontor</title>
+<style>
+  /* Black and white, like a floor plan. Colour carries meaning only: green = a free desk, red = mine / now / danger. */
+  @font-face{font-family:"Hanken Grotesk";src:url("fonts/hanken-grotesk.woff2") format("woff2");font-weight:100 900;font-display:swap}
+  :root{
+    color-scheme:light;
+    --bg:#fff; --text:#171716; --muted:#65655f; --line:#dfdfda; --fill:#eeeeea; --fill-2:#e2e2dd;
+    --danger:#cf2e25; --free-bg:#c6ebd3; --free:#0b5731;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ color-scheme:dark; --bg:#151514; --text:#f2f2ee; --muted:#a3a39c; --line:#33332f; --fill:#272725; --fill-2:#363632;
+      --danger:#ff6b5e; --free-bg:#17492f; --free:#a2ebc0; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--text);font:16px/1.4 "Hanken Grotesk",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+       padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 16px 64px}
+  h1{font-size:18px;font-weight:750;letter-spacing:-.01em;margin:0}
+  h2{font-size:17px;font-weight:700;margin:28px 0 6px}
+  :focus-visible{outline:2px solid var(--text);outline-offset:2px}
+  .muted{color:var(--muted);font-size:14px}
+  .hint{color:var(--muted);font-size:14px;margin:4px 0 10px;max-width:62ch}
+  .hidden{display:none!important}
+  .cap1{display:inline-block}
+  .cap1::first-letter{text-transform:uppercase}
+  .empty{text-align:center;color:var(--muted);margin:40px 0}
+
+  /* controls */
+  button{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:6px;padding:8px 12px;cursor:pointer}
+  button:disabled{opacity:.4;cursor:default}
+  button.primary{background:var(--text);color:var(--bg);border-color:var(--text);font-weight:600}
+  button.danger{color:var(--danger);border-color:var(--danger)}
+  button.link{border:none;background:none;color:var(--muted);padding:4px 8px}
+  button.sm{padding:6px 12px;font-size:14px}
+  input,select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 10px;min-width:0}
+  input[type=text]{width:100%}
+  .ico{border:none;background:none;color:var(--muted);width:40px;height:40px;padding:0;font-size:15px;line-height:1;flex:none}
+  .seg{display:flex;background:var(--fill);border-radius:6px;padding:2px}
+  .seg button{flex:1;border:none;border-radius:5px;background:none;color:var(--muted);padding:7px 10px;font-size:14px;white-space:nowrap}
+  .seg button.on{background:var(--bg);color:var(--text);font-weight:650;box-shadow:0 1px 2px rgba(0,0,0,.16)}
+
+  /* header: tabs, then the day or week as the title */
+  header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+  .row{display:flex;align-items:center;gap:4px}
+  header h1{display:none}
+  .tabs{display:flex;gap:18px;flex:1;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs button{flex:none;border:none;border-radius:0;background:none;color:var(--muted);padding:12px 0 10px;font-size:15px;border-bottom:2px solid transparent}
+  .tabs button.active{color:var(--text);font-weight:700;border-color:var(--text)}
+  .tabs button:focus-visible{outline-offset:-3px}
+  .status{font-size:12px;color:var(--muted);white-space:nowrap}
+  .status::before{content:"● ";font-size:10px}
+  .status.off::before{color:var(--danger)}
+  .status.on{font-size:0}   /* only a dot while everything is fine */
+  .status.on::before{color:color-mix(in srgb,var(--free) 70%,var(--free-bg))}
+  #menuBtn{width:40px;height:40px;padding:0;margin-right:-10px;font-size:18px}
+  .toolbar{padding:0 0 8px;display:flex;justify-content:flex-end}
+  .datebar{display:flex;gap:6px;align-items:center;padding:6px 0 8px}
+  .datebar button{height:40px;padding:0;flex:none}
+  #prevDay,#nextDay{width:40px;font-size:20px;line-height:1}
+  #todayBtn{padding:0 12px;font-size:14px}
+  #todayBtn:disabled{display:none}
+  #calBtn{flex:1;min-width:0;border:none;background:none;text-align:left;font-size:20px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:7px}
+  #dayLabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #dayLabel small{font-size:15px;font-weight:400;letter-spacing:0;color:var(--muted)}
+  #dayLabel i{font-style:normal;white-space:pre}
+  #calBtn::after{content:"";flex:none;width:7px;height:7px;margin-top:-4px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg)}
+  #calBtn[aria-expanded=true]::after{transform:rotate(225deg);margin-top:4px}
+
+  /* page layout: the calendar above the content, beside it on a wide screen */
+  .bar{display:flex;gap:10px;align-items:center;padding:10px 0}
+  .roompick{display:flex;gap:2px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;margin-left:-2px}
+  .roompick::-webkit-scrollbar{display:none}
+  .roompick button{flex:none;border:none;background:none;color:var(--muted);padding:8px 12px;font-size:15px}
+  .roompick button.on{background:var(--fill);color:var(--text);font-weight:650}
+  .split aside{padding-bottom:12px}
+  .card{margin:0 0 12px}
+  .card-h{display:flex;gap:10px;align-items:center;padding:0 0 10px}
+  .card-h b{flex:1}
+  ul{list-style:none;margin:0;padding:0;border-bottom:1px solid var(--line)}
+  li{display:flex;align-items:center;gap:10px;min-height:44px;padding:2px 0;border-top:1px solid var(--line)}
+  li .txt{flex:1;min-width:0;word-break:break-word}
+  li .sub{display:block;font-size:13px;color:var(--muted)}
+  li .when{font-size:15px;color:var(--muted);flex:none;min-width:6.5em}
+  .narrow{max-width:640px}
+
+  /* the calendar; .has = bookings (Møterom) or desks in use (Pulter) that day */
+  .month-h{display:flex;align-items:center;margin-bottom:2px}
+  .month-h b{flex:1;font-size:15px}
+  .month-h button{width:40px;height:34px;padding:0;border:none;background:none;font-size:20px;line-height:1}
+  .mgrid,.mwhead,.mweek{display:grid;text-align:center;align-items:center;font-size:14px;font-variant-numeric:tabular-nums}
+  .mgrid{grid-template-columns:repeat(7,1fr);row-gap:1px}
+  .mwhead,.mweek{grid-template-columns:repeat(8,1fr)}
+  .wd{font-size:12px;color:var(--muted);padding:2px 0}
+  .mday,.mweek{height:34px;padding:0;border:none;background:none;border-radius:5px;width:100%}
+  .mday{position:relative;font-size:14px}
+  .mday:not(:disabled):not(.on):hover,.mweek:not(:disabled):not(.on):hover{background:var(--fill)}
+  .mweek span{position:relative}
+  .mweek .wno{font-size:12px;color:var(--muted)}
+  .mweek .other{opacity:.4}
+  .mday.on,.mweek.on{background:var(--text);color:var(--bg);font-weight:650}
+  .mweek.on .wno{color:inherit;opacity:.7}
+  .mday.today:not(.on),.mweek .today{font-weight:750;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:2px}
+  .mday.has::after,.mweek .has::after{content:"";position:absolute;left:50%;bottom:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor}
+  .mweek .has::after{bottom:-4px}
+  :is(.mday.today,.mweek .today).has{text-decoration:none}
+
+  /* Møterom: one day. 44px per hour. --h = hours on the day (set in rooms.js) */
+  .vday{position:relative;height:calc(var(--h,12) * 44px);margin:6px 0 14px 46px;cursor:copy}
+  .vday .vhour{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
+  .vday .vhour span{position:absolute;right:calc(100% + 8px);top:-9px;font-size:12px;color:var(--muted);font-style:normal;font-variant-numeric:tabular-nums}
+  .vday .vblk{position:absolute;left:2px;right:0;border:none;border-radius:4px;padding:3px 10px;overflow:hidden;
+    text-align:left;font-size:13px;line-height:16px;background:var(--fill-2);color:var(--text);box-shadow:0 0 0 1px var(--bg);
+    display:flex;flex-wrap:wrap;align-items:flex-start;align-content:flex-start;column-gap:8px}
+  .vday .vblk.mine{background:var(--text);color:var(--bg)}
+  .vday .vblk span{opacity:.8}
+  .vday .vnow{position:absolute;left:-4px;right:0;border-top:2px solid var(--danger);pointer-events:none}
+  .vday .vnow::before{content:"";position:absolute;left:-4px;top:-5px;width:8px;height:8px;border-radius:50%;background:var(--danger)}
+
+  /* a desk on a day. Every occupied desk looks the same, whoever sits there; .later = free, but not open for others yet */
+  .chip,.pdesk,.sw{background:var(--fill);color:var(--text);border:1px solid transparent}
+  :is(.chip,.pdesk,.sw).free{background:var(--free-bg);color:var(--free)}
+  :is(.chip,.pdesk,.sw).free.later{background:transparent;border:1px dashed color-mix(in srgb,var(--free) 65%,transparent)}
+  .chip{display:inline-block;font-size:14px;padding:5px 10px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  :is(.chip,.pdesk span).free,.pdesk.free span{font-weight:700}
+  /* a red dot marks my own places; explained by notes() in desks.js */
+  .ogrid .chip.mine{position:relative}
+  .ogrid .chip.mine::after,.pdesk.mine::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--danger)}
+  .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--danger)}
+  .sw{display:inline-block;width:16px;height:11px;border-radius:2px;flex:none}
+  .keys{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 0;font-size:13px;color:var(--muted)}
+  .legend,.footnote{display:contents}
+  .keys span{display:flex;align-items:center;gap:6px}
+
+  /* Pulter, one office: a column per desk, the days of the week going downward; scrolls sideways when there are many desks */
+  .gridwrap{overflow-x:auto}
+  .ogrid{border-collapse:separate;border-spacing:3px;margin:0 -3px;width:calc(100% + 6px);font-size:14px}
+  .ogrid th,.ogrid td{padding:0;text-align:center}
+  .ogrid thead th{font-weight:400;white-space:nowrap;padding-bottom:3px;line-height:1.25}
+  .ogrid thead .sub{display:block;font-size:12px;color:var(--muted)}
+  .ogrid .colname{padding:0 4px;color:var(--text);font-weight:700}
+  .ogrid th.day{text-align:left;font-weight:400;white-space:nowrap;padding-right:8px;width:1%;font-variant-numeric:tabular-nums}
+  .ogrid tr.now th.day{font-weight:700}
+  .ogrid tr.past{color:var(--muted);opacity:.6;font-size:13px}
+  .ogrid .cell{border:none;background:none;padding:0;width:100%;display:block}
+  .ogrid .chip{display:block;width:100%;min-width:4em;max-width:none;height:40px;line-height:38px;padding:0 8px}
+  .ogrid .cell:hover .chip{box-shadow:inset 0 0 0 1px currentColor}
+
+  /* Pulter → Kart: the floor plan. Desks are placed by their centre; a turned desk (.rot) is tall instead of wide. */
+  .dayseg{margin:0 0 10px}
+  .dayseg button{padding:7px 2px}
+  .plan{position:relative;width:100%;aspect-ratio:var(--ar,1.6);border:3px solid var(--text);overflow:hidden}
+  .plan.editing{background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+    background-size:10% calc(10% * var(--ar,1.6))}
+  .pdesk{position:absolute;width:17%;aspect-ratio:1.6;transform:translate(-50%,-50%);border-radius:3px;padding:2px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;overflow:hidden;line-height:1.15;font-size:clamp(11px,1.6vw,14px);touch-action:none}
+  .pdesk:not(.free):not(.edit),.sw.taken{background:var(--fill-2)}
+  .pdesk.rot{width:calc(17% / 1.6);aspect-ratio:.625}
+  .pdesk b,.pdesk span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pdesk.rot b,.pdesk.rot span{white-space:normal;text-align:center}
+  .pdesk.edit{background:var(--bg);border-color:var(--text);cursor:grab}
+  .pdesk.unplaced{border-style:dashed;opacity:.75}
+  .pdesk.sel{outline:2px solid var(--text);outline-offset:2px}
+  .pdesk.dragging{cursor:grabbing;opacity:.85;z-index:2;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+  .planbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 0 10px}
+  .planbar label{display:flex;gap:6px;align-items:center}
+  .planbar select{padding:6px 8px;font-size:16px}
+  .planbar .spacer{flex:1}
+  .hint.pad{margin:10px 0 0}
+  .planedit{margin-top:14px}
+
+  /* Mine: the fixed weekdays as column heads, the coming days below them */
+  .own{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+  .own .fix{padding:8px 0;font-size:14px;color:var(--muted)}
+  .own .fix.on{background:var(--text);border-color:var(--text);color:var(--bg);font-weight:650}
+  .own .hint{grid-column:1/-1;margin:10px 0 4px}
+  .own .chip{height:52px;padding:0 2px;line-height:1.3;font-size:14px}
+  .own .chip small{display:block;font-size:12px;font-weight:400;opacity:.8}
+  .own .chip.now small{font-weight:700;opacity:1}
+
+  /* admin: a menu to the left (a row on top on a phone), and compact tables whose fields look like text until used */
+  .admin nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;padding:10px 0;margin-left:-2px}
+  .admin nav::-webkit-scrollbar{display:none}
+  .admin nav button{flex:none;border:none;background:none;color:var(--muted);padding:8px 12px;font-size:15px;text-align:left}
+  .admin nav button.on{background:var(--fill);color:var(--text);font-weight:650}
+  .admin h2{margin:6px 0 10px}
+  .office{margin-bottom:26px}
+  table.adm{border-collapse:collapse;width:100%}
+  .adm th{font-size:13px;font-weight:400;color:var(--muted);text-align:left;padding:2px 8px}
+  .adm td{padding:0;border-top:1px solid var(--line);height:40px}
+  .adm tbody tr:last-child td{border-bottom:1px solid var(--line)}
+  .adm tbody tr:hover td{background:color-mix(in srgb,var(--fill) 55%,transparent)}
+  .adm :is(input:not([type=checkbox]),select){width:100%;height:36px;padding:0 8px;border-color:transparent;background-color:transparent;text-overflow:ellipsis}
+  .adm :is(input:not([type=checkbox]),select):is(:hover,:focus){border-color:var(--line);background-color:var(--bg)}
+  .adm.name{display:flex;align-items:center}
+  .adm.name input{font-weight:700}
+  .adm .ico,.adm.name .ico{width:44px}
+  .adm .num{width:84px;text-align:right}
+  .adm .num input{text-align:right;appearance:textfield}
+  .adm .x{width:44px;text-align:center}
+  .adm .x label{display:grid;place-items:center;height:40px;cursor:pointer}
+  .adm .x input{width:18px;height:18px;margin:0;accent-color:var(--text)}
+  .adm .desk{width:36%}
+  .adm td.txt,.adm td.muted{padding:3px 8px}
+  .adm .sub{display:block;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+  .adm .wide{display:none}
+  .cap{width:5.4em;flex:none}
+  .setting{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .setting input{width:5em}
+  form.add{display:flex;gap:6px;padding:8px 0}
+  form.add :is(input,button){height:40px;padding:0 10px}
+  form.add input[type=text]{flex:1}
+
+  /* dialogs: from the bottom edge on a phone, centred otherwise */
+  dialog{border:none;border-radius:10px;padding:0;width:min(420px,94vw);background:var(--bg);color:var(--text);box-shadow:0 10px 40px rgba(0,0,0,.35)}
+  dialog::backdrop{background:rgba(0,0,0,.45)}
+  dialog form{display:flex;flex-direction:column;gap:12px;padding:20px}
+  dialog h2{margin:0;font-size:20px;letter-spacing:-.01em}
+  dialog #dSub{margin-top:-8px;font-size:15px}
+  dialog label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--muted)}
+  dialog label > *{font-size:16px;color:var(--text)}
+  dialog .two{display:flex;gap:10px}
+  dialog .two label{flex:1}
+  .dlg-actions{display:flex;gap:8px;margin-top:4px}
+  .dlg-actions button{min-height:44px;padding:0 18px}
+  .dlg-actions .spacer{flex:1}
+  /* "are you coming?": a strip between the header and the content */
+  #come{display:flex;align-items:flex-start;border-bottom:1px solid var(--line);padding:4px 0;font-size:14px}
+  #comeList{flex:1;min-width:0}
+  .come-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-height:40px;padding:3px 0}
+  .come-row .txt{margin-right:8px}
+  #comeLater{margin-right:-10px}
+  .err{color:var(--danger);font-size:14px;min-height:1.2em}
+  .login{max-width:320px;margin:24vh auto 0;display:flex;flex-direction:column;gap:12px}
+  .login h1{font-size:40px}
+  .login p{margin:0 0 8px;font-size:16px}
+  .login button{padding:12px}
+  .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--text);color:var(--bg);
+    padding:10px 16px;border-radius:6px;font-weight:600;z-index:100;box-shadow:0 4px 16px rgba(0,0,0,.3);max-width:90vw}
+
+  @media (max-width:599px){
+    #dayLabel{line-height:1.1}
+    #dayLabel small{display:block;font-size:14px}
+    #dayLabel small i{display:none}
+    dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:14px 14px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  }
+  @media (min-width:600px){
+    header h1{display:block;margin-right:24px}
+    .wrap{padding:0 24px 64px}
+  }
+  @media (min-width:700px){
+    .admin{display:grid;grid-template-columns:150px minmax(0,680px);gap:36px;align-items:start;padding-top:16px}
+    .admin nav{flex-direction:column;position:sticky;top:62px;padding:0}
+    .admin nav button{padding:7px 12px}
+    /* a mouse and no zoom on focus: rows can be lower and text smaller */
+    .adm,.adm :is(input,select),form.add :is(input,button){font-size:15px}
+    .adm td{height:32px}
+    .adm :is(input:not([type=checkbox]),select){height:30px}
+    .adm .ico{height:30px}
+    .adm .x label{height:32px}
+    form.add :is(input,button){height:34px}
+    .adm .sub{display:inline;margin-left:8px}
+    .adm .wide{display:table-cell;width:150px}
+  }
+  @media (min-width:860px){
+    .split.has{display:grid;grid-template-columns:270px minmax(0,1fr);gap:36px;align-items:start}
+    .split aside{position:sticky;top:112px}
+  }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="wrap hidden">
+  <div class="login">
+    <h1>Kontor</h1>
+    <p class="muted">Se hvem som kommer på kontoret, og bli med.</p>
+    <button class="primary" type="button" id="googleBtn">Logg inn med Google</button>
+    <div class="err" id="loginErr"></div>
+  </div>
+</div>
+
+<div id="appView" class="wrap hidden">
+  <header>
+    <div class="row">
+      <h1>Kontor</h1>
+      <div class="tabs" role="tablist">
+        <button id="tabRooms" role="tab">Møterom</button>
+        <button id="tabDesks" role="tab">Hvem kommer</button>
+        <button id="tabMine" role="tab">Mine</button>
+        <button id="tabAdmin" role="tab" class="hidden">Admin</button>
+      </div>
+      <span class="status" id="status">kobler til…</span>
+      <button class="link" id="menuBtn" aria-label="Meny">⋯</button>
+    </div>
+    <div class="toolbar hidden" id="menu">
+      <button id="logout" class="sm">Logg ut</button>
+    </div>
+    <div class="datebar" id="dateBar">
+      <button id="calBtn" aria-expanded="false"><span id="dayLabel" class="cap1"></span></button>
+      <button id="todayBtn">I dag</button>
+      <button id="prevDay" aria-label="Forrige arbeidsdag">‹</button>
+      <button id="nextDay" aria-label="Neste arbeidsdag">›</button>
+    </div>
+  </header>
+  <section id="come" class="hidden" aria-label="Kommer du på kontoret?">
+    <div id="comeList"></div>
+    <button type="button" class="ico" id="comeLater" aria-label="Svar senere" title="Svar senere">✕</button>
+  </section>
+  <main id="main"></main>
+</div>
+
+<dialog id="bookDlg">
+  <form id="bookForm">
+    <h2 id="bookHead">Book møterom</h2>
+    <label>Rom <select id="bRoom"></select></label>
+    <label>Dato <input type="date" id="bDate" required></label>
+    <div class="two">
+      <label>Fra <select id="bStart"></select></label>
+      <label>Varighet <select id="bDur"></select></label>
+    </div>
+    <div class="muted" id="bEnd"></div>
+    <label>Hva gjelder det? <input type="text" id="bTitle" placeholder="Møte" maxlength="80" autocomplete="off"></label>
+    <div class="err" id="bErr"></div>
+    <div class="dlg-actions">
+      <button type="button" id="bDelete" class="danger hidden">Slett</button>
+      <span class="spacer"></span>
+      <button type="button" id="bCancel">Avbryt</button>
+      <button type="submit" class="primary" id="bSave">Book</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="deskDlg">
+  <form id="deskForm">
+    <h2 id="dHead"></h2>
+    <div class="muted" id="dSub"></div>
+    <div><span id="dState" class="chip"></span></div>
+    <div class="dlg-actions">
+      <span class="spacer"></span>
+      <button type="button" id="dClose">Lukk</button>
+      <button type="submit" class="primary" id="dGo"></button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
